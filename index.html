@@ -237,28 +237,31 @@ select, .reset-btn{
 }
 .card-cover.dd-open .play-dd-panel{display:grid;}
 .play-dd-opt{
-  display:flex; align-items:center; gap:5px; font-size:12px; color:#fff;
-  padding:3px 5px; border-radius:5px; user-select:none; white-space:nowrap;
+  display:flex; align-items:center; gap:4px; font-size:12px; color:#fff;
+  padding:3px 4px; border-radius:5px; user-select:none; white-space:nowrap;
 }
 .play-dd-opt:hover{background:rgba(255,255,255,.12);}
 .play-name{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
 .play-swatch{
-  width:18px; height:18px; border-radius:50%; flex:none; padding:0; margin:0;
+  width:17px; height:17px; border-radius:50%; flex:none; padding:0; margin:0;
   border:1.5px solid rgba(255,255,255,.4); background:transparent;
-  color:rgba(255,255,255,.55); font-size:9px; line-height:1; font-weight:700; font-family:inherit;
+  color:rgba(255,255,255,.55); font-size:8.5px; line-height:1; font-weight:700; font-family:inherit;
   display:inline-flex; align-items:center; justify-content:center; cursor:pointer;
 }
 .play-swatch:hover{border-color:rgba(255,255,255,.85);}
 .play-swatch-p.is-active{background:#2ecc71; border-color:#2ecc71; color:#fff;}
 .play-swatch-f.is-active{background:#e74c3c; border-color:#e74c3c; color:#fff;}
+.play-swatch-b.is-active{background:#3498db; border-color:#3498db; color:#fff;}
 .sum-name{font-weight:700;}
 .sum-name.sum-p{color:#6fe39a;}
 .sum-name.sum-f{color:#ff8a80;}
+.sum-name.sum-b{color:#74c0fc;}
 .sum-sep{opacity:.6; margin:0 1px;}
 .card.is-marked .card-cover img{filter:grayscale(.5) brightness(.7);}
 .card.is-marked .card-cover .cover-fallback{filter:grayscale(.5) brightness(.7);}
 .card.has-played{border-color:#2ecc71;}
 .card.has-finished{border-color:#e74c3c;}
+.card.has-bought{border-color:#3498db;}
 
 .empty-state{
   max-width:none; margin:60px auto; text-align:center; color:var(--fg-faint); font-size:14px;
@@ -518,6 +521,17 @@ footer{
   // 'p' = 玩過(played/green), 'f' = 玩完(finished/red); a name absent from
   // the inner object means unmarked/no color for that person+game ----
   var PLAYERS = ['軒','安','華','洋','皓','花','呂'];
+  // single source of truth for the per-person status codes: 'p' 玩過(green),
+  // 'f' 玩完(red), 'b' 買了但還沒玩(blue) — add future codes here only,
+  // both cardHtml() and refreshGameUI() read off this list instead of
+  // repeating each code by hand
+  var STATUS_DEFS = [
+    {code:'p', ch:'過', btnTitle:'玩過',   word:'玩過'},
+    {code:'f', ch:'完', btnTitle:'玩完',   word:'玩完'},
+    {code:'b', ch:'買', btnTitle:'買了，還沒玩', word:'買了'}
+  ];
+  var STATUS_BY_CODE = {};
+  STATUS_DEFS.forEach(function(d){ STATUS_BY_CODE[d.code] = d; });
   var PLAYED_KEY = 'playedStatusByGames_v1';
   var PLAYED_KEY_OLD = 'playedByGames_v1';
   var playedBy = (function(){
@@ -772,20 +786,22 @@ footer{
     var playEntries = PLAYERS.filter(function(name){ return !!statusObj[name]; })
       .map(function(name){ return {name:name, status:statusObj[name]}; });
     var hasFinished = playEntries.some(function(en){ return en.status === 'f'; });
-    var hasPlayedOnly = !hasFinished && playEntries.length > 0;
+    var hasPlayedOnly = !hasFinished && playEntries.some(function(en){ return en.status === 'p'; });
+    var hasBoughtOnly = !hasFinished && !hasPlayedOnly && playEntries.some(function(en){ return en.status === 'b'; });
     var isMarked = playEntries.length > 0;
     var summaryHtml = isMarked ? playEntries.map(function(en){
         return '<span class="sum-name sum-'+en.status+'">'+escHtml(en.name)+'</span>';
       }).join('<span class="sum-sep">、</span>') : '標記狀態';
     var summaryTitle = isMarked ? playEntries.map(function(en){
-        return en.name + (en.status === 'f' ? '(玩完)' : '(玩過)');
+        return en.name + '(' + STATUS_BY_CODE[en.status].word + ')';
       }).join('、') : '標記狀態';
     var ddOptionsHtml = PLAYERS.map(function(name){
       var st = statusObj[name];
+      var swatchesHtml = STATUS_DEFS.map(function(def){
+        return '<button type="button" class="play-swatch play-swatch-'+def.code+(st===def.code ? ' is-active' : '')+'" data-color="'+def.code+'" title="'+escHtml(def.btnTitle)+'">'+escHtml(def.ch)+'</button>';
+      }).join('');
       return '<div class="play-dd-opt" data-name="'+escHtml(name)+'">' +
-        '<span class="play-name">'+escHtml(name)+'</span>' +
-        '<button type="button" class="play-swatch play-swatch-p'+(st==='p' ? ' is-active' : '')+'" data-color="p" title="玩過">過</button>' +
-        '<button type="button" class="play-swatch play-swatch-f'+(st==='f' ? ' is-active' : '')+'" data-color="f" title="玩完">完</button>' +
+        '<span class="play-name">'+escHtml(name)+'</span>' + swatchesHtml +
         '</div>';
     }).join('');
     var playDdHtml =
@@ -815,7 +831,7 @@ footer{
       statBox('price', '💰', '售價', g.pr) +
       '</div>';
     return (
-      '<div class="card' + (isMarked ? ' is-marked' : '') + (hasFinished ? ' has-finished' : '') + (hasPlayedOnly ? ' has-played' : '') + '">' +
+      '<div class="card' + (isMarked ? ' is-marked' : '') + (hasFinished ? ' has-finished' : '') + (hasPlayedOnly ? ' has-played' : '') + (hasBoughtOnly ? ' has-bought' : '') + '">' +
         coverHtml +
         '<div class="card-body">' +
         '<div class="card-top">' +
@@ -844,13 +860,15 @@ footer{
     Array.prototype.forEach.call(panel.querySelectorAll('.play-dd-opt'), function(row){
       var n = row.dataset.name;
       var st = statusObj[n];
-      row.querySelector('.play-swatch-p').classList.toggle('is-active', st === 'p');
-      row.querySelector('.play-swatch-f').classList.toggle('is-active', st === 'f');
+      STATUS_DEFS.forEach(function(def){
+        row.querySelector('.play-swatch-'+def.code).classList.toggle('is-active', st === def.code);
+      });
     });
     var entries = PLAYERS.filter(function(n){ return !!statusObj[n]; })
       .map(function(n){ return {name:n, status:statusObj[n]}; });
     var hasFinished = entries.some(function(en){ return en.status === 'f'; });
-    var hasPlayedOnly = !hasFinished && entries.length > 0;
+    var hasPlayedOnly = !hasFinished && entries.some(function(en){ return en.status === 'p'; });
+    var hasBoughtOnly = !hasFinished && !hasPlayedOnly && entries.some(function(en){ return en.status === 'b'; });
     var cover = panel.closest('.card-cover');
     var card = cover.closest('.card');
     var trigger = cover.querySelector('.play-dd-trigger');
@@ -859,7 +877,7 @@ footer{
         return '<span class="sum-name sum-'+en.status+'">'+escHtml(en.name)+'</span>';
       }).join('<span class="sum-sep">、</span>');
       trigger.title = entries.map(function(en){
-        return en.name + (en.status === 'f' ? '(玩完)' : '(玩過)');
+        return en.name + '(' + STATUS_BY_CODE[en.status].word + ')';
       }).join('、');
     }else{
       trigger.innerHTML = '標記狀態';
@@ -868,6 +886,7 @@ footer{
     card.classList.toggle('is-marked', entries.length > 0);
     card.classList.toggle('has-finished', hasFinished);
     card.classList.toggle('has-played', hasPlayedOnly);
+    card.classList.toggle('has-bought', hasBoughtOnly);
   }
 
   gridEl.addEventListener('click', function(e){
