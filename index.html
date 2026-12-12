@@ -219,6 +219,46 @@ select, .reset-btn{
   font-family:"IBM Plex Mono",monospace; font-size:9.5px; color:var(--accent); flex:none;
   border:1px solid currentColor; border-radius:4px; padding:1px 5px; opacity:.85;
 }
+.play-dd{
+  position:absolute; top:8px; left:8px; z-index:3;
+}
+.play-dd-trigger{
+  display:inline-block; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  background:rgba(10,10,10,.68); color:#fff; backdrop-filter:blur(2px); font-family:inherit;
+  border:none; border-radius:20px; padding:4px 10px; font-size:11.5px; font-weight:600;
+  cursor:pointer; line-height:1.2;
+}
+.play-dd-trigger:hover{background:rgba(10,10,10,.85);}
+.play-dd-trigger::after{content:" \25be"; opacity:.75;}
+.play-dd-panel{
+  display:none; position:absolute; inset:0; z-index:4; box-sizing:border-box;
+  grid-template-columns:repeat(2,1fr); align-content:center; gap:3px 6px;
+  background:rgba(8,8,8,.88); backdrop-filter:blur(2px); padding:9px;
+}
+.card-cover.dd-open .play-dd-panel{display:grid;}
+.play-dd-opt{
+  display:flex; align-items:center; gap:5px; font-size:12px; color:#fff;
+  padding:3px 5px; border-radius:5px; user-select:none; white-space:nowrap;
+}
+.play-dd-opt:hover{background:rgba(255,255,255,.12);}
+.play-name{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.play-swatch{
+  width:18px; height:18px; border-radius:50%; flex:none; padding:0; margin:0;
+  border:1.5px solid rgba(255,255,255,.4); background:transparent;
+  color:rgba(255,255,255,.55); font-size:9px; line-height:1; font-weight:700; font-family:inherit;
+  display:inline-flex; align-items:center; justify-content:center; cursor:pointer;
+}
+.play-swatch:hover{border-color:rgba(255,255,255,.85);}
+.play-swatch-p.is-active{background:#2ecc71; border-color:#2ecc71; color:#fff;}
+.play-swatch-f.is-active{background:#e74c3c; border-color:#e74c3c; color:#fff;}
+.sum-name{font-weight:700;}
+.sum-name.sum-p{color:#6fe39a;}
+.sum-name.sum-f{color:#ff8a80;}
+.sum-sep{opacity:.6; margin:0 1px;}
+.card.is-marked .card-cover img{filter:grayscale(.5) brightness(.7);}
+.card.is-marked .card-cover .cover-fallback{filter:grayscale(.5) brightness(.7);}
+.card.has-played{border-color:#2ecc71;}
+.card.has-finished{border-color:#e74c3c;}
 
 .empty-state{
   max-width:none; margin:60px auto; text-align:center; color:var(--fg-faint); font-size:14px;
@@ -461,12 +501,49 @@ footer{
 (function(){
   'use strict';
   var DATA = JSON.parse(document.getElementById('game-data').textContent);
-  DATA.forEach(function(g){
+  DATA.forEach(function(g, i){
+    g._id = i;
     if((g.t||[]).indexOf('PC (Steam)') === -1){
       g.t = ['非 Steam'].concat(g.t||[]);
     }
   });
   var state = { q:'', tags:[], statuses:[], sharers:[], players:[], sort:'date-desc' };
+
+  // ---- "玩過/玩完" mark: for each of the fixed names, each game can be in
+  // exactly one of three states — unmarked, 玩過 (green), or 玩完 (red).
+  // Purely local, per-browser record (no backend to sync across
+  // people/devices) — persisted in localStorage as {gid: {name: 'p'|'f'}},
+  // keyed by each game's stable array-index id (g._id) rather than
+  // name/appid so it never breaks even for entries without a Steam link.
+  // 'p' = 玩過(played/green), 'f' = 玩完(finished/red); a name absent from
+  // the inner object means unmarked/no color for that person+game ----
+  var PLAYERS = ['軒','安','華','洋','皓','花','呂'];
+  var PLAYED_KEY = 'playedStatusByGames_v1';
+  var PLAYED_KEY_OLD = 'playedByGames_v1';
+  var playedBy = (function(){
+    try{
+      var raw = localStorage.getItem(PLAYED_KEY);
+      if(raw) return JSON.parse(raw);
+    }catch(e){}
+    // migrate from the earlier plain "played by these names" list format,
+    // treating every previously-checked name as 玩過(green) by default
+    try{
+      var oldRaw = localStorage.getItem(PLAYED_KEY_OLD);
+      if(!oldRaw) return {};
+      var oldData = JSON.parse(oldRaw);
+      var migrated = {};
+      Object.keys(oldData).forEach(function(gid){
+        var names = oldData[gid] || [];
+        var obj = {};
+        names.forEach(function(n){ obj[n] = 'p'; });
+        if(Object.keys(obj).length) migrated[gid] = obj;
+      });
+      return migrated;
+    }catch(e){ return {}; }
+  })();
+  function savePlayedBy(){
+    try{ localStorage.setItem(PLAYED_KEY, JSON.stringify(playedBy)); }catch(e){}
+  }
 
   // ---- light/dark theme toggle ----
   function getEffectiveTheme(){
@@ -691,9 +768,32 @@ footer{
     var descHtml = g.d ? escHtml(g.d) : '<span style="opacity:.5">（無簡介資料）</span>';
     var moreHtml = isLong ? '<button class="more-btn" type="button">展開全文 ▾</button>' : '';
     var initial = (g.n || '?').trim().charAt(0).toUpperCase();
+    var statusObj = playedBy[g._id] || {};
+    var playEntries = PLAYERS.filter(function(name){ return !!statusObj[name]; })
+      .map(function(name){ return {name:name, status:statusObj[name]}; });
+    var hasFinished = playEntries.some(function(en){ return en.status === 'f'; });
+    var hasPlayedOnly = !hasFinished && playEntries.length > 0;
+    var isMarked = playEntries.length > 0;
+    var summaryHtml = isMarked ? playEntries.map(function(en){
+        return '<span class="sum-name sum-'+en.status+'">'+escHtml(en.name)+'</span>';
+      }).join('<span class="sum-sep">、</span>') : '標記狀態';
+    var summaryTitle = isMarked ? playEntries.map(function(en){
+        return en.name + (en.status === 'f' ? '(玩完)' : '(玩過)');
+      }).join('、') : '標記狀態';
+    var ddOptionsHtml = PLAYERS.map(function(name){
+      var st = statusObj[name];
+      return '<div class="play-dd-opt" data-name="'+escHtml(name)+'">' +
+        '<span class="play-name">'+escHtml(name)+'</span>' +
+        '<button type="button" class="play-swatch play-swatch-p'+(st==='p' ? ' is-active' : '')+'" data-color="p" title="玩過">過</button>' +
+        '<button type="button" class="play-swatch play-swatch-f'+(st==='f' ? ' is-active' : '')+'" data-color="f" title="玩完">完</button>' +
+        '</div>';
+    }).join('');
+    var playDdHtml =
+      '<div class="play-dd"><button type="button" class="play-dd-trigger" data-gid="'+g._id+'" title="'+escHtml(summaryTitle)+'">' + summaryHtml + '</button></div>' +
+      '<div class="play-dd-panel" data-gid="'+g._id+'">' + ddOptionsHtml + '</div>';
     var coverHtml = g.cv
-      ? '<div class="card-cover"><img src="'+escHtml(g.cv)+'" alt="" data-fallback="'+escHtml(initial)+'" onerror="window.__coverFail(this)"></div>'
-      : '<div class="card-cover"><div class="cover-fallback">'+escHtml(initial)+'</div></div>';
+      ? '<div class="card-cover"><img src="'+escHtml(g.cv)+'" alt="" data-fallback="'+escHtml(initial)+'" onerror="window.__coverFail(this)">'+playDdHtml+'</div>'
+      : '<div class="card-cover"><div class="cover-fallback">'+escHtml(initial)+'</div>'+playDdHtml+'</div>';
     function statBox(cls, icon, label, val, full){
       var v = val ? escHtml(val) : '—';
       var titleAttr = full && full !== val ? ' title="'+escHtml(full)+'"' : '';
@@ -715,7 +815,7 @@ footer{
       statBox('price', '💰', '售價', g.pr) +
       '</div>';
     return (
-      '<div class="card">' +
+      '<div class="card' + (isMarked ? ' is-marked' : '') + (hasFinished ? ' has-finished' : '') + (hasPlayedOnly ? ' has-played' : '') + '">' +
         coverHtml +
         '<div class="card-body">' +
         '<div class="card-top">' +
@@ -735,12 +835,86 @@ footer{
     );
   }
 
+  // Re-reads playedBy[gid] and refreshes every bit of UI derived from it
+  // (the two swatches in this panel, the trigger label/tooltip, and the
+  // card-level is-marked/has-played/has-finished classes) after a click.
+  function refreshGameUI(panel){
+    var gid = panel.dataset.gid;
+    var statusObj = playedBy[gid] || {};
+    Array.prototype.forEach.call(panel.querySelectorAll('.play-dd-opt'), function(row){
+      var n = row.dataset.name;
+      var st = statusObj[n];
+      row.querySelector('.play-swatch-p').classList.toggle('is-active', st === 'p');
+      row.querySelector('.play-swatch-f').classList.toggle('is-active', st === 'f');
+    });
+    var entries = PLAYERS.filter(function(n){ return !!statusObj[n]; })
+      .map(function(n){ return {name:n, status:statusObj[n]}; });
+    var hasFinished = entries.some(function(en){ return en.status === 'f'; });
+    var hasPlayedOnly = !hasFinished && entries.length > 0;
+    var cover = panel.closest('.card-cover');
+    var card = cover.closest('.card');
+    var trigger = cover.querySelector('.play-dd-trigger');
+    if(entries.length){
+      trigger.innerHTML = entries.map(function(en){
+        return '<span class="sum-name sum-'+en.status+'">'+escHtml(en.name)+'</span>';
+      }).join('<span class="sum-sep">、</span>');
+      trigger.title = entries.map(function(en){
+        return en.name + (en.status === 'f' ? '(玩完)' : '(玩過)');
+      }).join('、');
+    }else{
+      trigger.innerHTML = '標記狀態';
+      trigger.title = '標記狀態';
+    }
+    card.classList.toggle('is-marked', entries.length > 0);
+    card.classList.toggle('has-finished', hasFinished);
+    card.classList.toggle('has-played', hasPlayedOnly);
+  }
+
   gridEl.addEventListener('click', function(e){
+    var swatch = e.target.closest('.play-swatch');
+    if(swatch){
+      var opt = swatch.closest('.play-dd-opt');
+      var panel = swatch.closest('.play-dd-panel');
+      var gid = panel.dataset.gid;
+      var name = opt.dataset.name;
+      var color = swatch.dataset.color;
+      var statusObj = playedBy[gid] || {};
+      var cur = statusObj[name] || null;
+      var next = (cur === color) ? null : color;
+      if(next){ statusObj[name] = next; } else { delete statusObj[name]; }
+      if(Object.keys(statusObj).length){ playedBy[gid] = statusObj; } else { delete playedBy[gid]; }
+      savePlayedBy();
+      refreshGameUI(panel);
+      return;
+    }
+    var trigger = e.target.closest('.play-dd-trigger');
+    if(trigger){
+      var cover = trigger.closest('.card-cover');
+      var wasOpen = cover.classList.contains('dd-open');
+      Array.prototype.forEach.call(gridEl.querySelectorAll('.card-cover.dd-open'), function(c){
+        if(c !== cover) c.classList.remove('dd-open');
+      });
+      cover.classList.toggle('dd-open', !wasOpen);
+      return;
+    }
     var btn = e.target.closest('.more-btn');
     if(!btn) return;
     var card = btn.closest('.card');
     var expanded = card.classList.toggle('expanded');
     btn.textContent = expanded ? '收合 ▴' : '展開全文 ▾';
+  });
+
+  document.addEventListener('click', function(e){
+    if(e.target.closest('.play-dd') || e.target.closest('.play-dd-panel')) return;
+    Array.prototype.forEach.call(document.querySelectorAll('.card-cover.dd-open'), function(c){
+      c.classList.remove('dd-open');
+    });
+  });
+  document.addEventListener('keydown', function(e){
+    if(e.key !== 'Escape') return;
+    Array.prototype.forEach.call(document.querySelectorAll('.card-cover.dd-open'), function(c){
+      c.classList.remove('dd-open');
+    });
   });
 
   function render(){
