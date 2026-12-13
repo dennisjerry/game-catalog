@@ -231,13 +231,19 @@ select, .reset-btn{
 .play-dd-trigger:hover{background:rgba(10,10,10,.85);}
 .play-dd-trigger::after{content:" \25be"; opacity:.75;}
 /* play-badge: STATIC_MODE's read-only label. Deliberately its own class
-   (not play-dd-trigger) so the click-to-open listener, which matches on
-   .play-dd-trigger, can never match this element even by accident. */
+   (not play-dd-trigger) so no click on it can ever set/change a mark — it
+   only opens play-badge-opt rows below, which are equally inert. */
 .play-badge{
   display:inline-block; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
   background:rgba(10,10,10,.68); color:#fff; backdrop-filter:blur(2px); font-family:inherit;
   border:none; border-radius:20px; padding:4px 10px; font-size:11.5px; font-weight:600;
-  cursor:default; line-height:1.2;
+  cursor:pointer; line-height:1.2;
+}
+.play-badge:hover{background:rgba(10,10,10,.85);}
+.play-badge::after{content:" \25be"; opacity:.75;}
+.play-badge-opt{
+  display:flex; align-items:center; gap:6px; font-size:12px; color:#fff;
+  padding:3px 4px; white-space:nowrap;
 }
 .play-dd-panel{
   display:none; position:absolute; inset:0; z-index:4; box-sizing:border-box;
@@ -836,12 +842,21 @@ footer{
       }).join('、') : '標記狀態';
     var playDdHtml;
     if(STATIC_MODE){
-      // published/pushed copy: pure read-only label, no button, no panel,
-      // no click target of any kind — omitted entirely when nobody marked
-      // this game, so it doesn't clutter all 593 cards with an empty pill
-      playDdHtml = isMarked
-        ? '<div class="play-dd"><span class="play-badge" title="'+escHtml(summaryTitle)+'">' + summaryHtml + '</span></div>'
-        : '';
+      // published/pushed copy: the badge only opens a read-only list of who's
+      // marked (play-badge-opt rows, no swatch buttons) — clicking it can
+      // never set/change a mark. Omitted entirely when nobody marked this
+      // game, so it doesn't clutter all 593 cards with an empty pill.
+      if(isMarked){
+        var roRowsHtml = playEntries.map(function(en){
+          return '<div class="play-badge-opt"><span class="play-name">'+escHtml(en.name)+'</span>' +
+            '<span class="sum-name sum-'+en.status+'">'+escHtml(STATUS_BY_CODE[en.status].word)+'</span></div>';
+        }).join('');
+        playDdHtml =
+          '<div class="play-dd"><button type="button" class="play-badge" title="'+escHtml(summaryTitle)+'">' + summaryHtml + '</button></div>' +
+          '<div class="play-dd-panel">' + roRowsHtml + '</div>';
+      }else{
+        playDdHtml = '';
+      }
     }else{
       var ddOptionsHtml = PLAYERS.map(function(name){
         var st = statusObj[name];
@@ -939,11 +954,11 @@ footer{
   }
 
   gridEl.addEventListener('click', function(e){
-    // STATIC_MODE never renders .play-swatch/.play-dd-trigger (only the
-    // inert .play-badge span), so these two closest() calls naturally find
-    // nothing and fall through to the unrelated .more-btn handling below —
-    // no extra guard needed, and none should be added here (an early
-    // `if(STATIC_MODE) return` would also wrongly disable 展開全文).
+    // STATIC_MODE never renders .play-swatch (only .play-badge-opt, read-only
+    // rows with no data-color/swatch at all), so this closest() naturally
+    // finds nothing there and falls through — no extra guard needed, and
+    // none should be added here (an early `if(STATIC_MODE) return` would
+    // also wrongly disable 展開全文).
     var swatch = e.target.closest('.play-swatch');
     if(swatch){
       var opt = swatch.closest('.play-dd-opt');
@@ -960,7 +975,11 @@ footer{
       refreshGameUI(panel);
       return;
     }
-    var trigger = e.target.closest('.play-dd-trigger');
+    // .play-dd-trigger (editable mode) and .play-badge (STATIC_MODE) both
+    // just open/close the panel beside them — same toggle either way, and
+    // the two classes never coexist on the same build (STATIC_MODE decides
+    // once, at cardHtml() build time, which of the two gets rendered at all).
+    var trigger = e.target.closest('.play-dd-trigger, .play-badge');
     if(trigger){
       var cover = trigger.closest('.card-cover');
       var wasOpen = cover.classList.contains('dd-open');
