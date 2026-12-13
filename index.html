@@ -230,6 +230,15 @@ select, .reset-btn{
 }
 .play-dd-trigger:hover{background:rgba(10,10,10,.85);}
 .play-dd-trigger::after{content:" \25be"; opacity:.75;}
+/* play-badge: STATIC_MODE's read-only label. Deliberately its own class
+   (not play-dd-trigger) so the click-to-open listener, which matches on
+   .play-dd-trigger, can never match this element even by accident. */
+.play-badge{
+  display:inline-block; max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  background:rgba(10,10,10,.68); color:#fff; backdrop-filter:blur(2px); font-family:inherit;
+  border:none; border-radius:20px; padding:4px 10px; font-size:11.5px; font-weight:600;
+  cursor:default; line-height:1.2;
+}
 .play-dd-panel{
   display:none; position:absolute; inset:0; z-index:4; box-sizing:border-box;
   grid-template-columns:repeat(2,1fr); align-content:center; gap:3px 6px;
@@ -520,6 +529,14 @@ footer{
   // name/appid so it never breaks even for entries without a Steam link.
   // 'p' = 玩過(played/green), 'f' = 玩完(finished/red); a name absent from
   // the inner object means unmarked/no color for that person+game ----
+  // ---- STATIC_MODE: export_static.py flips this one line to `true` when
+  // producing the published game-catalog-repo/index.html copy. When true,
+  // the 玩過/玩完/買 badge becomes a plain read-only label driven only by
+  // each game's baked-in g.pg field — no swatches, no click handlers, no
+  // localStorage read/write at all, so visitors can never change anything.
+  // This master file itself always keeps STATIC_MODE = false, so opening it
+  // directly stays fully interactive ----
+  var STATIC_MODE = true;
   var PLAYERS = ['軒','安','華','洋','皓','花','呂'];
   // single source of truth for the per-person status codes: 'p' 玩過(green),
   // 'f' 玩完(red), 'b' 買了但還沒玩(blue) — add future codes here only,
@@ -534,28 +551,39 @@ footer{
   STATUS_DEFS.forEach(function(d){ STATUS_BY_CODE[d.code] = d; });
   var PLAYED_KEY = 'playedStatusByGames_v1';
   var PLAYED_KEY_OLD = 'playedByGames_v1';
+  // playedBy starts from each game's baked-in g.pg field (the permanent,
+  // committed marks set via chat + a direct data edit — see CLAUDE-side
+  // notes), then — only outside STATIC_MODE — localStorage can override it
+  // for quick local click-to-preview, same as the previous design.
   var playedBy = (function(){
+    var base = {};
+    DATA.forEach(function(g){ if(g.pg) base[g._id] = g.pg; });
+    if(STATIC_MODE) return base;
     try{
       var raw = localStorage.getItem(PLAYED_KEY);
-      if(raw) return JSON.parse(raw);
+      if(raw){
+        var fromStorage = JSON.parse(raw);
+        Object.keys(fromStorage).forEach(function(gid){ base[gid] = fromStorage[gid]; });
+        return base;
+      }
     }catch(e){}
     // migrate from the earlier plain "played by these names" list format,
     // treating every previously-checked name as 玩過(green) by default
     try{
       var oldRaw = localStorage.getItem(PLAYED_KEY_OLD);
-      if(!oldRaw) return {};
+      if(!oldRaw) return base;
       var oldData = JSON.parse(oldRaw);
-      var migrated = {};
       Object.keys(oldData).forEach(function(gid){
         var names = oldData[gid] || [];
         var obj = {};
         names.forEach(function(n){ obj[n] = 'p'; });
-        if(Object.keys(obj).length) migrated[gid] = obj;
+        if(Object.keys(obj).length) base[gid] = obj;
       });
-      return migrated;
-    }catch(e){ return {}; }
+      return base;
+    }catch(e){ return base; }
   })();
   function savePlayedBy(){
+    if(STATIC_MODE) return;
     try{ localStorage.setItem(PLAYED_KEY, JSON.stringify(playedBy)); }catch(e){}
   }
 
@@ -795,18 +823,28 @@ footer{
     var summaryTitle = isMarked ? playEntries.map(function(en){
         return en.name + '(' + STATUS_BY_CODE[en.status].word + ')';
       }).join('、') : '標記狀態';
-    var ddOptionsHtml = PLAYERS.map(function(name){
-      var st = statusObj[name];
-      var swatchesHtml = STATUS_DEFS.map(function(def){
-        return '<button type="button" class="play-swatch play-swatch-'+def.code+(st===def.code ? ' is-active' : '')+'" data-color="'+def.code+'" title="'+escHtml(def.btnTitle)+'">'+escHtml(def.ch)+'</button>';
+    var playDdHtml;
+    if(STATIC_MODE){
+      // published/pushed copy: pure read-only label, no button, no panel,
+      // no click target of any kind — omitted entirely when nobody marked
+      // this game, so it doesn't clutter all 593 cards with an empty pill
+      playDdHtml = isMarked
+        ? '<div class="play-dd"><span class="play-badge" title="'+escHtml(summaryTitle)+'">' + summaryHtml + '</span></div>'
+        : '';
+    }else{
+      var ddOptionsHtml = PLAYERS.map(function(name){
+        var st = statusObj[name];
+        var swatchesHtml = STATUS_DEFS.map(function(def){
+          return '<button type="button" class="play-swatch play-swatch-'+def.code+(st===def.code ? ' is-active' : '')+'" data-color="'+def.code+'" title="'+escHtml(def.btnTitle)+'">'+escHtml(def.ch)+'</button>';
+        }).join('');
+        return '<div class="play-dd-opt" data-name="'+escHtml(name)+'">' +
+          '<span class="play-name">'+escHtml(name)+'</span>' + swatchesHtml +
+          '</div>';
       }).join('');
-      return '<div class="play-dd-opt" data-name="'+escHtml(name)+'">' +
-        '<span class="play-name">'+escHtml(name)+'</span>' + swatchesHtml +
-        '</div>';
-    }).join('');
-    var playDdHtml =
-      '<div class="play-dd"><button type="button" class="play-dd-trigger" data-gid="'+g._id+'" title="'+escHtml(summaryTitle)+'">' + summaryHtml + '</button></div>' +
-      '<div class="play-dd-panel" data-gid="'+g._id+'">' + ddOptionsHtml + '</div>';
+      playDdHtml =
+        '<div class="play-dd"><button type="button" class="play-dd-trigger" data-gid="'+g._id+'" title="'+escHtml(summaryTitle)+'">' + summaryHtml + '</button></div>' +
+        '<div class="play-dd-panel" data-gid="'+g._id+'">' + ddOptionsHtml + '</div>';
+    }
     var coverHtml = g.cv
       ? '<div class="card-cover"><img src="'+escHtml(g.cv)+'" alt="" data-fallback="'+escHtml(initial)+'" onerror="window.__coverFail(this)">'+playDdHtml+'</div>'
       : '<div class="card-cover"><div class="cover-fallback">'+escHtml(initial)+'</div>'+playDdHtml+'</div>';
@@ -890,6 +928,11 @@ footer{
   }
 
   gridEl.addEventListener('click', function(e){
+    // STATIC_MODE never renders .play-swatch/.play-dd-trigger (only the
+    // inert .play-badge span), so these two closest() calls naturally find
+    // nothing and fall through to the unrelated .more-btn handling below —
+    // no extra guard needed, and none should be added here (an early
+    // `if(STATIC_MODE) return` would also wrongly disable 展開全文).
     var swatch = e.target.closest('.play-swatch');
     if(swatch){
       var opt = swatch.closest('.play-dd-opt');
