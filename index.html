@@ -267,16 +267,19 @@ select, .reset-btn{
 .play-swatch-p.is-active{background:#2ecc71; border-color:#2ecc71; color:#fff;}
 .play-swatch-f.is-active{background:#e74c3c; border-color:#e74c3c; color:#fff;}
 .play-swatch-b.is-active{background:#3498db; border-color:#3498db; color:#fff;}
+.play-swatch-r.is-active{background:#95a5a6; border-color:#95a5a6; color:#fff;}
 .sum-name{font-weight:700;}
 .sum-name.sum-p{color:#6fe39a;}
 .sum-name.sum-f{color:#ff8a80;}
 .sum-name.sum-b{color:#74c0fc;}
+.sum-name.sum-r{color:#bdc3c7;}
 .sum-sep{opacity:.6; margin:0 1px;}
 .card.is-marked .card-cover img{filter:grayscale(.5) brightness(.7);}
 .card.is-marked .card-cover .cover-fallback{filter:grayscale(.5) brightness(.7);}
 .card.has-played{border-color:#2ecc71;}
 .card.has-finished{border-color:#e74c3c;}
 .card.has-bought{border-color:#3498db;}
+.card.has-refunded{border-color:#95a5a6;}
 
 .empty-state{
   max-width:none; margin:60px auto; text-align:center; color:var(--fg-faint); font-size:14px;
@@ -556,13 +559,14 @@ footer{
   var STATIC_MODE = true;
   var PLAYERS = ['軒','安','華','洋','皓','花','呂'];
   // single source of truth for the per-person status codes: 'p' 玩過(green),
-  // 'f' 玩完(red), 'b' 買了但還沒玩(blue) — add future codes here only,
-  // both cardHtml() and refreshGameUI() read off this list instead of
-  // repeating each code by hand
+  // 'f' 玩完(red), 'b' 買了但還沒玩(blue), 'r' 退款(grey) — add future codes
+  // here only, both cardHtml() and refreshGameUI() read off this list
+  // instead of repeating each code by hand
   var STATUS_DEFS = [
     {code:'p', ch:'過', btnTitle:'玩過',   word:'玩過'},
     {code:'f', ch:'完', btnTitle:'玩完',   word:'玩完'},
-    {code:'b', ch:'買', btnTitle:'買了，還沒玩', word:'買了'}
+    {code:'b', ch:'買', btnTitle:'買了，還沒玩', word:'買了'},
+    {code:'r', ch:'退', btnTitle:'已退款', word:'退款'}
   ];
   var STATUS_BY_CODE = {};
   STATUS_DEFS.forEach(function(d){ STATUS_BY_CODE[d.code] = d; });
@@ -833,6 +837,7 @@ footer{
     var hasFinished = playEntries.some(function(en){ return en.status === 'f'; });
     var hasPlayedOnly = !hasFinished && playEntries.some(function(en){ return en.status === 'p'; });
     var hasBoughtOnly = !hasFinished && !hasPlayedOnly && playEntries.some(function(en){ return en.status === 'b'; });
+    var hasRefundedOnly = !hasFinished && !hasPlayedOnly && !hasBoughtOnly && playEntries.some(function(en){ return en.status === 'r'; });
     var isMarked = playEntries.length > 0;
     var summaryHtml = isMarked ? playEntries.map(function(en){
         return '<span class="sum-name sum-'+en.status+'">'+escHtml(en.name)+'</span>';
@@ -895,7 +900,7 @@ footer{
       statBox('price', '💰', '售價', g.pr) +
       '</div>';
     return (
-      '<div class="card' + (isMarked ? ' is-marked' : '') + (hasFinished ? ' has-finished' : '') + (hasPlayedOnly ? ' has-played' : '') + (hasBoughtOnly ? ' has-bought' : '') + '">' +
+      '<div class="card' + (isMarked ? ' is-marked' : '') + (hasFinished ? ' has-finished' : '') + (hasPlayedOnly ? ' has-played' : '') + (hasBoughtOnly ? ' has-bought' : '') + (hasRefundedOnly ? ' has-refunded' : '') + '">' +
         coverHtml +
         '<div class="card-body">' +
         '<div class="card-top">' +
@@ -933,6 +938,7 @@ footer{
     var hasFinished = entries.some(function(en){ return en.status === 'f'; });
     var hasPlayedOnly = !hasFinished && entries.some(function(en){ return en.status === 'p'; });
     var hasBoughtOnly = !hasFinished && !hasPlayedOnly && entries.some(function(en){ return en.status === 'b'; });
+    var hasRefundedOnly = !hasFinished && !hasPlayedOnly && !hasBoughtOnly && entries.some(function(en){ return en.status === 'r'; });
     var cover = panel.closest('.card-cover');
     var card = cover.closest('.card');
     var trigger = cover.querySelector('.play-dd-trigger');
@@ -951,6 +957,7 @@ footer{
     card.classList.toggle('has-finished', hasFinished);
     card.classList.toggle('has-played', hasPlayedOnly);
     card.classList.toggle('has-bought', hasBoughtOnly);
+    card.classList.toggle('has-refunded', hasRefundedOnly);
   }
 
   gridEl.addEventListener('click', function(e){
